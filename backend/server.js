@@ -376,7 +376,7 @@ app.get('/api/health', (_req, res) => {
   res.json({ ok: storage !== 'unavailable', storage });
 });
 
-app.get('/api/portfolio', requireVisitor, requireDatabase, async (_req, res, next) => {
+app.get('/api/portfolio', requireDatabase, async (_req, res, next) => {
   try {
     res.set('Cache-Control', 'private, no-store');
     res.json(await getPortfolio());
