@@ -130,6 +130,15 @@ function apiUrl(path) {
   return `${API_BASE_URL}${normalizedPath}`;
 }
 
+function triggerCvDownload() {
+  const link = document.createElement('a');
+  link.href = apiUrl('/api/cv');
+  link.download = 'CV.pdf';
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+}
+
 function clearStoredAuth() {
   const authStorageKey = /auth|token|user|admin|session/i;
   try {
@@ -184,6 +193,8 @@ function App() {
   const [loadError, setLoadError] = useState('');
   const [authUser, setAuthUser] = useState(null);
   const [authError, setAuthError] = useState('');
+  const [authRequired, setAuthRequired] = useState(false);
+  const [pendingCvDownload, setPendingCvDownload] = useState(false);
   const [authNotice, setAuthNotice] = useState({ message: '', isError: false });
   const [adminMode, setAdminMode] = useState(false);
   const [signingOut, setSigningOut] = useState(false);
@@ -206,7 +217,7 @@ function App() {
   }, [adminMode, isAdmin]);
 
   useEffect(() => {
-    if (isAdmin || adminMode || !authUser) return undefined;
+    if (isAdmin || adminMode) return undefined;
     let active = true;
     api('/api/portfolio')
       .then((data) => { if (active) setPortfolio(data); })
@@ -214,6 +225,28 @@ function App() {
       .finally(() => { if (active) setLoading(false); });
     return () => { active = false; };
   }, [adminMode, authUser, isAdmin]);
+
+  useEffect(() => {
+    if (authUser && pendingCvDownload) {
+      setPendingCvDownload(false);
+      setAuthRequired(false);
+      triggerCvDownload();
+    }
+  }, [authUser, pendingCvDownload]);
+
+  function handleSignedIn(user) {
+    setAuthUser(user);
+    setAuthRequired(false);
+  }
+
+  function handleDownloadCv() {
+    if (authUser) {
+      triggerCvDownload();
+      return;
+    }
+    setPendingCvDownload(true);
+    setAuthRequired(true);
+  }
 
   async function signOut() {
     setAuthError('');
@@ -230,6 +263,8 @@ function App() {
         window.history.replaceState({}, '', '/');
       }
       setAuthUser(null);
+      setAuthRequired(false);
+      setPendingCvDownload(false);
       setLoading(true);
       setLoadError('');
       setAdminMode(false);
@@ -247,13 +282,14 @@ function App() {
 
   const content = isAdmin || adminMode
     ? <Admin onSignOut={signOut} signingOut={signingOut} />
-    : !authUser
-      ? <EmailPasswordSignIn error={authError} onSignedIn={setAuthUser} onAdminSignIn={() => setAdminMode(true)} />
+    : authRequired && !authUser
+      ? <EmailPasswordSignIn error={authError} onSignedIn={handleSignedIn} onAdminSignIn={() => setAdminMode(true)} />
       : <PortfolioPage
         portfolio={portfolio}
         loading={loading}
         loadError={loadError}
         user={authUser}
+        onDownloadCv={handleDownloadCv}
         onAdminSignIn={() => setAdminMode(true)}
         onSignOut={signOut}
         signingOut={signingOut}
@@ -473,7 +509,7 @@ function EmailPasswordSignIn({ loading = false, error = '', onSignedIn = () => {
   );
 }
 
-function PortfolioPage({ portfolio, loading, loadError, user, onAdminSignIn, onSignOut, signingOut }) {
+function PortfolioPage({ portfolio, loading, loadError, user, onDownloadCv, onAdminSignIn, onSignOut, signingOut }) {
   const { profile, projects } = portfolio;
   const [menuOpen, setMenuOpen] = useState(false);
   const [commandOpen, setCommandOpen] = useState(false);
@@ -591,10 +627,10 @@ function PortfolioPage({ portfolio, loading, loadError, user, onAdminSignIn, onS
           <a onClick={() => setMenuOpen(false)} href="#about">About</a>
           <a onClick={() => setMenuOpen(false)} href="#stack">Stack</a>
           <a className="nav-contact" onClick={() => setMenuOpen(false)} href="#contact">Let&apos;s talk <ArrowUpRight size={14} /></a>
-          <button type="button" className="nav-logout" onClick={() => {
+          {user && <button type="button" className="nav-logout" onClick={() => {
             setMenuOpen(false);
             onSignOut();
-          }} disabled={signingOut}><LogOut size={14} /> {signingOut ? 'Signing out...' : 'Sign out'}</button>
+          }} disabled={signingOut}><LogOut size={14} /> {signingOut ? 'Signing out...' : 'Sign out'}</button>}
           <button type="button" className="nav-admin" onClick={() => {
             setMenuOpen(false);
             onAdminSignIn();
@@ -603,7 +639,7 @@ function PortfolioPage({ portfolio, loading, loadError, user, onAdminSignIn, onS
         <button className="command-trigger" onClick={() => setCommandOpen(true)} aria-label="Open quick navigation" title="Quick navigation (Ctrl or Command + K)">
           <Search size={16} /><span>Quick find</span><kbd><Command size={11} /> K</kbd>
         </button>
-        <button type="button" className="header-logout" onClick={onSignOut} disabled={signingOut}><LogOut size={14} /> {signingOut ? 'Signing out...' : 'Sign out'}</button>
+        {user && <button type="button" className="header-logout" onClick={onSignOut} disabled={signingOut}><LogOut size={14} /> {signingOut ? 'Signing out...' : 'Sign out'}</button>}
       </header>
 
       <section className="hero section-wrap" id="home" aria-labelledby="hero-title">
@@ -611,7 +647,12 @@ function PortfolioPage({ portfolio, loading, loadError, user, onAdminSignIn, onS
           <div className="eyebrow"><span className="eyebrow-line" /> FULL-STACK DEVELOPER <span className="eyebrow-separator">/</span> NAIROBI, KENYA</div>
           <h1 id="hero-title">{profile.headline || 'Thoughtful digital products, built for the real world.'}</h1>
           <p className="hero-intro">I&apos;m <strong>{profile.name || 'Ezra Nzioki'}</strong> — a full-stack developer turning complex operational problems into fast, scalable MERN applications and high-impact web experiences.</p>
-          <div className="hero-actions"><a href="#work" className="button button-primary">Explore selected work <ArrowDownRight size={18} /></a><a href="#contact" className="button button-outline">Get in touch <ArrowUpRight size={17} /></a>{profile.cvUrl && <a className="button button-outline" href={apiUrl('/api/cv')} download="CV.pdf"><Download size={17} /> Download CV</a>}</div>
+          <div className="hero-actions"><a href="#work" className="button button-primary">Explore selected work <ArrowDownRight size={18} /></a><a href="#contact" className="button button-outline">Get in touch <ArrowUpRight size={17} /></a>{profile.cvUrl && <a className="button button-outline" href={apiUrl('/api/cv')} download="CV.pdf" onClick={(event) => {
+            if (!user) {
+              event.preventDefault();
+              onDownloadCv();
+            }
+          }}><Download size={17} /> Download CV</a>}</div>
           <div className="hero-index"><span className="status-dot" /> AVAILABLE FOR SELECT PROJECTS <span className="index-rule" /> NAIROBI, KE</div>
         </div>
         <div className={`hero-art${heroImage ? ' has-image' : ''}`} aria-label={heroImage ? 'Portfolio hero image' : loading ? 'Loading portfolio image' : 'Abstract code-inspired artwork'}>
@@ -672,7 +713,7 @@ function PortfolioPage({ portfolio, loading, loadError, user, onAdminSignIn, onS
         </form>
       </section>
 
-      <footer className="site-footer section-wrap"><a className="wordmark footer-mark" href="#home">EZRA<span>.</span>DEVS</a><span>Designed &amp; built by {profile.name || 'Ezra Nzioki'} <span className="footer-star">✳</span> {new Date().getFullYear()}</span><button className="privacy-choice-link" onClick={() => chooseAnalytics('pending')}>Privacy choices</button><span className="signed-in-user">{user.email || user.phone} · <button onClick={onSignOut}>Sign out</button></span><button type="button" className="admin-link" onClick={onAdminSignIn}>ADMIN <ArrowUpRight size={12} /></button></footer>
+      <footer className="site-footer section-wrap"><a className="wordmark footer-mark" href="#home">EZRA<span>.</span>DEVS</a><span>Designed &amp; built by {profile.name || 'Ezra Nzioki'} <span className="footer-star">✳</span> {new Date().getFullYear()}</span><button className="privacy-choice-link" onClick={() => chooseAnalytics('pending')}>Privacy choices</button>{user && <span className="signed-in-user">{user.email || user.phone} · <button onClick={onSignOut}>Sign out</button></span>}<button type="button" className="admin-link" onClick={onAdminSignIn}>ADMIN <ArrowUpRight size={12} /></button></footer>
       {analyticsConsent === 'pending' && <aside className="analytics-consent" aria-label="Analytics privacy choices"><p>This site can store your IP address, approximate location, and a random browser ID to count visits. Location is approximate; data is kept for up to 90 days. Your name is not collected. Allow analytics or decline.</p><div><button onClick={() => chooseAnalytics('declined')}>Decline</button><button className="analytics-consent-allow" onClick={() => chooseAnalytics('allowed')}>Allow analytics</button></div></aside>}
       <PortfolioChat profile={profile} projects={projects} loading={loading} />
       <CommandPalette open={commandOpen} onOpenChange={setCommandOpen} profile={profile} projects={projects} />
